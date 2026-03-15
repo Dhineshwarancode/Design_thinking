@@ -1,0 +1,92 @@
+{
+    "videoId": "demo-001",
+    "videoName": "billboard_sample.mp4",
+    "sourceType": "upload",
+    "status": "completed",
+    "createdAt": "2026-02-01T10:30:00Z",
+    "completedAt": "2026-02-01T10:35:00Z",
+    "intervalData": [
+        {
+            "timestamp": "2026-02-01T10:30:00Z",
+            "video_time": 0,
+            "people_count": 12,
+            "engaged_count": 4,
+            "male_count": 7,
+            "female_count": 5,
+            "age_groups": {
+                "0-12": 1,
+                "13-18": 2,
+                "19-25": 4,
+                "26-35": 3,
+                "36-50": 1,
+                "50+": 1
+            }
+        },
+        {
+            "timestamp": "2026-02-01T10:30:05Z",
+            "video_time": 5,
+            "people_count": 18,
+            "engaged_count": 7,
+            "male_count": 10,
+            "female_count": 8,
+            "age_groups": {
+                "0-12": 2,
+                "13-18": 3,
+                "19-25": 5,
+                "26-35": 5,
+                "36-50": 2,
+                "50+": 1
+            }
+        },
+        {
+            "timestamp": "2026-02-01T10:30:10Z",
+            "video_time": 10,
+            "people_count": 25,
+            "engaged_count": 12,
+            "male_count": 14,
+            "female_count": 11,
+            "age_groups": {
+                "0-12": 2,
+                "13-18": 4,
+                "19-25": 8,
+                "26-35": 6,
+                "36-50": 3,
+                "50+": 2
+            }
+        }
+    ],
+    "summary": {
+        "totalPeople": 45,
+        "engagedPeople": 18,
+        "engagementRate": 40.0,
+        "attentionRate": 75.5,
+        "avgDwellTime": 4.2,
+        "maleCount": 24,
+        "femaleCount": 21,
+        "malePercentage": 53.3,
+        "femalePercentage": 46.7,
+        "dominantAgeGroup": "19-25",
+        "ageDistribution": {
+            "0-12": 5,
+            "13-18": 9,
+            "19-25": 17,
+            "26-35": 14,
+            "36-50": 6,
+            "50+": 4
+        },
+        "peakTimes": [
+            10,
+            5,
+            0
+        ],
+        "engagementDistribution": {
+            "No Interaction": 5,
+            "Glance": 12,
+            "Viewed": 8,
+            "Engaged": 10,
+            "Highly Engaged": 10
+        },
+        "outdoorTRP": 40.0,
+        "videoDuration": 15.0
+    }
+}

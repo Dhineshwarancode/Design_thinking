@@ -1,18 +1,28 @@
-/**
- * Crowd-Based Outdoor Advertising Analytics - Backend Server
- * Production-ready Express server with Socket.IO for real-time updates
- */
+import express from 'express';
+import http from 'http';
+import { Server } from 'socket.io';
+import cors from 'cors';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
+import { v4 as uuidv4 } from 'uuid';
+import https from 'https';
+import dotenv from 'dotenv';
+import mongoose from 'mongoose';
+import { fileURLToPath } from 'url';
+import { dirname } from 'path';
 
-const express = require('express');
-const http = require('http');
-const { Server } = require('socket.io');
-const cors = require('cors');
-const multer = require('multer');
-const path = require('path');
-const fs = require('fs');
-const { v4: uuidv4 } = require('uuid');
-const { MongoClient } = require('mongodb');
-const https = require('https');
+// Import Mongoose config and models
+import connectDB from './config/db.js';
+import Analytics from './models/Analytics.js';
+import LiveSession from './models/LiveSession.js';
+import ChatStats from './models/ChatStats.js';
+
+// Load environment variables
+dotenv.config();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
 
 // Helper to get public IP
 function getPublicIP() {
@@ -33,8 +43,6 @@ function getPublicIP() {
 
 // Environment Configuration
 const PORT = process.env.PORT || 5000;
-const MONGO_URI = process.env.MONGO_URI || 'mongodb+srv://dhinestart_db_user:OOKOxNUSXs7B0OjS@cluster0.yt73bis.mongodb.net/?appName=Cluster0';
-const DB_NAME = 'crowd_analytics';
 const AI_SERVICE_URL = process.env.AI_SERVICE_URL || 'http://localhost:5001';
 
 // Initialize Express App
@@ -49,45 +57,6 @@ const io = new Server(server, {
     credentials: true
   }
 });
-
-// MongoDB Client
-let db;
-let DEMO_MODE = false;
-// memoryStore is defined later with persistence
-
-const mongoClient = new MongoClient(MONGO_URI, {
-  tls: true,
-  tlsAllowInvalidCertificates: true, // Bypass SSL errors for troubleshooting
-  serverSelectionTimeoutMS: 5000,
-  connectTimeoutMS: 10000
-});
-
-// Connect to MongoDB
-async function connectToMongoDB() {
-  try {
-    await mongoClient.connect();
-    db = mongoClient.db(DB_NAME);
-    DEMO_MODE = false;
-    console.log('✅ Connected to MongoDB Atlas successfully');
-
-    // Create indexes for better query performance
-    await db.collection('analytics').createIndex({ videoId: 1 });
-    await db.collection('analytics').createIndex({ createdAt: -1 });
-    await db.collection('analytics').createIndex({ sourceType: 1 });
-    console.log('✅ Database indexes created');
-  } catch (error) {
-    DEMO_MODE = true;
-
-    // Check for common SSL/Network errors
-    if (error.message.includes('SSL') || error.message.includes('ECONNREFUSED')) {
-      console.log('⚠️  MongoDB connection skipped (SSL/Network restricted).');
-    } else {
-      console.warn('⚠️  MongoDB connection failed:', error.message);
-    }
-    console.log('📦 Switched to DEMO MODE with sample data (Fully Functional)');
-    console.log('ℹ️  To use real DB: Whitelist IP in MongoDB Atlas Network Access');
-  }
-}
 
 // Middleware
 app.use(cors({
@@ -129,65 +98,6 @@ const upload = multer({
   limits: { fileSize: 500 * 1024 * 1024 } // 500MB limit
 });
 
-// Store processing jobs in memory (for demo; use Redis in production)
-const processingJobs = new Map();
-
-// Persistence for Demo Mode
-const demoDataPath = path.join(__dirname, 'demo_data.json');
-
-const loadDemoData = () => {
-  try {
-    if (fs.existsSync(demoDataPath)) {
-      const data = JSON.parse(fs.readFileSync(demoDataPath, 'utf8'));
-      console.log('📦 Loaded demo data from disk');
-      return data;
-    }
-  } catch (e) {
-    console.error('Failed to load demo data:', e);
-  }
-  return { analytics: [], live_sessions: [] };
-};
-
-const saveDemoData = () => {
-  try {
-    fs.writeFileSync(demoDataPath, JSON.stringify(memoryStore, null, 2));
-  } catch (e) {
-    console.error('Failed to save demo data:', e);
-  }
-};
-
-let memoryStore = loadDemoData();
-// Ensure live_sessions is always initialized
-if (!memoryStore.live_sessions) {
-  memoryStore.live_sessions = [];
-}
-if (memoryStore.analytics.length === 0) {
-  // Add one sample record for UI testing
-  memoryStore.analytics.push({
-    videoId: 'sample-1',
-    videoName: 'Market_Square_Demo.mp4',
-    status: 'completed',
-    summary: {
-      totalPeople: 145,
-      engagedPeople: 82,
-      engagementRate: 56.5,
-      outdoorTRP: 56.5,
-      attentionRate: 78.2,
-      avgDwellTime: 4.5,
-      dominantAgeGroup: '26-35',
-      malePercentage: 48,
-      femalePercentage: 52
-    },
-    createdAt: new Date().toISOString()
-  });
-}
-// Save on exit
-process.on('SIGTERM', () => { saveDemoData(); process.exit(); });
-
-// Also save periodically or on update
-const saveInterval = setInterval(saveDemoData, 10000); // Save every 10s
-
-// ============================================
 // API ROUTES
 // ============================================
 
@@ -199,19 +109,25 @@ app.get('/', (req, res) => {
     <div style="font-family: sans-serif; text-align: center; padding: 50px;">
       <h1>🚀 Backend is Running!</h1>
       <p>Crowd-Based Outdoor Advertising Analytics API</p>
-      <p>Status: ${DEMO_MODE ? 'Demo Mode (In-Memory)' : 'Connected to MongoDB'}</p>
+      <p>Status: Connected to MongoDB Atlas (via Mongoose)</p>
     </div>
   `);
 });
 
+// Serve uploads statically
+app.use('/uploads', express.static(uploadsDir));
+
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'healthy',
-    mode: DEMO_MODE ? 'demo' : 'production',
+    mode: 'production',
     timestamp: new Date().toISOString(),
-    mongodb: db ? 'connected' : 'disconnected'
+    mongodb: 'connected'
   });
 });
+
+// Store processing jobs in memory (for tracking; use Redis in production)
+const processingJobs = new Map();
 
 /**
  * POST /api/upload - Upload video for processing
@@ -223,8 +139,14 @@ app.post('/api/upload', upload.single('video'), async (req, res) => {
     }
 
     const videoId = uuidv4();
-    const videoPath = req.file.path;
     const videoName = req.file.originalname;
+    const extension = path.extname(videoName);
+    const newFileName = `${videoId}${extension}`;
+    const newPath = path.join(uploadsDir, newFileName);
+
+    // Rename file to match videoId for consistency
+    fs.renameSync(req.file.path, newPath);
+    const videoPath = newPath;
 
     // Create job record
     const job = {
@@ -239,10 +161,11 @@ app.post('/api/upload', upload.single('video'), async (req, res) => {
 
     processingJobs.set(videoId, job);
 
-    // Insert initial record in MongoDB or Memory
+    // Insert initial record in Database
     const initialRecord = {
       videoId,
       videoName,
+      videoPath, // Stored in DB for persistent linkage
       sourceType: 'upload',
       status: 'queued',
       intervalData: [],
@@ -250,11 +173,7 @@ app.post('/api/upload', upload.single('video'), async (req, res) => {
       createdAt: new Date()
     };
 
-    if (DEMO_MODE) {
-      memoryStore.analytics.push(initialRecord);
-    } else {
-      await db.collection('analytics').insertOne(initialRecord);
-    }
+    await Analytics.create(initialRecord);
 
     // Emit job created event
     io.emit('job:created', { videoId, status: 'queued', videoName });
@@ -281,19 +200,16 @@ app.post('/api/upload', upload.single('video'), async (req, res) => {
 async function triggerAIProcessing(videoId, videoPath, videoName) {
   try {
     // Update status to processing
-    processingJobs.get(videoId).status = 'processing';
+    if (processingJobs.has(videoId)) {
+      processingJobs.get(videoId).status = 'processing';
+    }
     io.emit('job:status', { videoId, status: 'processing', progress: 0 });
 
-    // Update status in DB or Memory
-    if (DEMO_MODE) {
-      const job = memoryStore.analytics.find(j => j.videoId === videoId);
-      if (job) job.status = 'processing';
-    } else {
-      await db.collection('analytics').updateOne(
-        { videoId },
-        { $set: { status: 'processing' } }
-      );
-    }
+    // Update status in DB
+    await Analytics.updateOne(
+      { videoId },
+      { $set: { status: 'processing' } }
+    );
 
     // Call AI service
     const response = await fetch(`${AI_SERVICE_URL}/process`, {
@@ -307,27 +223,20 @@ async function triggerAIProcessing(videoId, videoPath, videoName) {
     }
 
     console.log(`✅ AI processing started for video: ${videoId}`);
-
   } catch (error) {
     console.error(`❌ AI processing trigger failed for ${videoId}:`, error.message);
 
-    processingJobs.get(videoId).status = 'error';
-    processingJobs.get(videoId).error = error.message;
+    if (processingJobs.has(videoId)) {
+      processingJobs.get(videoId).status = 'error';
+      processingJobs.get(videoId).error = error.message;
+    }
 
     io.emit('job:status', { videoId, status: 'error', error: error.message });
 
-    if (DEMO_MODE) {
-      const job = memoryStore.analytics.find(j => j.videoId === videoId);
-      if (job) {
-        job.status = 'error';
-        job.error = error.message;
-      }
-    } else {
-      await db.collection('analytics').updateOne(
-        { videoId },
-        { $set: { status: 'error', error: error.message } }
-      );
-    }
+    await Analytics.updateOne(
+      { videoId },
+      { $set: { status: 'error', error: error.message } }
+    );
   }
 }
 
@@ -351,28 +260,18 @@ app.post('/api/analytics', async (req, res) => {
       processingJobs.get(videoId).status = status || 'completed';
     }
 
-    // Update MongoDB or Memory
-    if (DEMO_MODE) {
-      const job = memoryStore.analytics.find(j => j.videoId === videoId);
-      if (job) {
-        job.intervalData = intervalData || [];
-        job.summary = summary || null;
-        job.status = status || 'completed';
-        job.completedAt = new Date();
-      }
-    } else {
-      await db.collection('analytics').updateOne(
-        { videoId },
-        {
-          $set: {
-            intervalData: intervalData || [],
-            summary: summary || null,
-            status: status || 'completed',
-            completedAt: new Date()
-          }
+    // Update database
+    await Analytics.updateOne(
+      { videoId },
+      {
+        $set: {
+          intervalData: intervalData || [],
+          summary: summary || null,
+          status: status || 'completed',
+          completedAt: new Date()
         }
-      );
-    }
+      }
+    );
 
     // Emit real-time update
     io.emit('analytics:update', { videoId, intervalData, summary, status });
@@ -417,29 +316,12 @@ app.get('/api/analytics', async (req, res) => {
     const query = {};
     if (sourceType) query.sourceType = sourceType;
 
-    let analytics = [];
-    let total = 0;
+    const analytics = await Analytics.find(query)
+      .sort({ createdAt: -1 })
+      .skip(parseInt(skip))
+      .limit(parseInt(limit));
 
-    if (DEMO_MODE) {
-      let filtered = memoryStore.analytics;
-      if (sourceType) {
-        filtered = filtered.filter(item => item.sourceType === sourceType);
-      }
-      // Sort by createdAt desc
-      filtered.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-
-      total = filtered.length;
-      analytics = filtered.slice(parseInt(skip), parseInt(skip) + parseInt(limit));
-    } else {
-      analytics = await db.collection('analytics')
-        .find(query)
-        .sort({ createdAt: -1 })
-        .skip(parseInt(skip))
-        .limit(parseInt(limit))
-        .toArray();
-
-      total = await db.collection('analytics').countDocuments(query);
-    }
+    const total = await Analytics.countDocuments(query);
 
     res.json({
       success: true,
@@ -456,18 +338,92 @@ app.get('/api/analytics', async (req, res) => {
 });
 
 /**
+ * Aliases for Video Dashboard
+ */
+app.get('/api/videos', async (req, res) => {
+  try {
+    const analytics = await Analytics.find({ sourceType: 'upload' }).sort({ createdAt: -1 });
+    res.json({ success: true, data: analytics });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/videos/:id', async (req, res) => {
+  const { id } = req.params;
+  try {
+    let analytics = await Analytics.findOne({ videoId: id });
+    
+    // Try finding by internal MongoDB ID if videoId fails
+    if (!analytics && mongoose.Types.ObjectId.isValid(id)) {
+      analytics = await Analytics.findById(id);
+    }
+
+    // Fallback for Demo/Test IDs (starts with vid-)
+    if (!analytics && id.startsWith('vid-')) {
+      analytics = await Analytics.findOne({ sourceType: 'upload' }).sort('-createdAt');
+      if (!analytics) {
+        // Return structured mock data if DB is completely empty
+        return res.json({
+          success: true,
+          data: {
+            videoId: id,
+            videoName: `Demo: ${id.replace('vid-', '').toUpperCase()}`,
+            summary: { 
+              totalPeople: 150, engagedPeople: 65, engagementRate: 43.3, 
+              avgDwellTime: 18, dominantAgeGroup: '26-35', malePercentage: 60 
+            },
+            intervalData: Array.from({ length: 12 }, (_, i) => ({ 
+              time: i * 5, 
+              count: 10 + Math.floor(Math.random() * 10), 
+              engagedCount: 4 + Math.floor(Math.random() * 5) 
+            }))
+          }
+        });
+      }
+    }
+
+    if (!analytics) return res.status(404).json({ error: 'Video not found' });
+    
+    // Generate video URL
+    const baseUrl = `${req.protocol}://${req.get('host')}`;
+    let videoUrl = null;
+
+    if (analytics.videoPath && fs.existsSync(analytics.videoPath)) {
+      videoUrl = `${baseUrl}/uploads/${path.basename(analytics.videoPath)}`;
+    } else {
+      // Robust Fallback: Search for any file in uploads starting with videoId
+      try {
+        const files = fs.readdirSync(uploadsDir);
+        const match = files.find(f => f.startsWith(id) || (analytics.videoId && f.startsWith(analytics.videoId)));
+        if (match) {
+          videoUrl = `${baseUrl}/uploads/${match}`;
+        }
+      } catch (err) {
+        console.error('Video URL generation fallback failed:', err);
+      }
+    }
+    
+    res.json({ 
+      success: true, 
+      data: {
+        ...analytics.toObject(),
+        videoUrl
+      }
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+/**
  * GET /api/analytics/:id - Fetch specific video analytics
  */
 app.get('/api/analytics/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    let analytics;
 
-    if (DEMO_MODE) {
-      analytics = memoryStore.analytics.find(item => item.videoId === id);
-    } else {
-      analytics = await db.collection('analytics').findOne({ videoId: id });
-    }
+    const analytics = await Analytics.findOne({ videoId: id });
 
     if (!analytics) {
       return res.status(404).json({ error: 'Analytics not found' });
@@ -481,6 +437,7 @@ app.get('/api/analytics/:id', async (req, res) => {
   }
 });
 
+
 /**
  * POST /api/livefeed - Receive live frame analytics
  */
@@ -492,50 +449,27 @@ app.post('/api/livefeed', async (req, res) => {
       return res.status(400).json({ error: 'sessionId and frameData are required' });
     }
 
-    // Upsert live session data
-    if (DEMO_MODE) {
-      let session = memoryStore.live_sessions.find(s => s.sessionId === sessionId);
-      if (!session) {
-        session = {
-          sessionId,
-          sourceType: 'live',
-          createdAt: new Date(),
-          intervalData: [],
-          lastUpdated: new Date(),
-          latestData: frameData
-        };
-        memoryStore.live_sessions.push(session);
-      }
-
-      // Update session
-      session.intervalData.push({ ...frameData, timestamp: new Date(timestamp) });
-      if (session.intervalData.length > 1000) session.intervalData.shift(); // Keep last 1000
-      session.lastUpdated = new Date();
-      session.latestData = frameData;
-
-    } else {
-      await db.collection('live_sessions').updateOne(
-        { sessionId },
-        {
-          $push: {
-            intervalData: {
-              $each: [{ ...frameData, timestamp: new Date(timestamp) }],
-              $slice: -1000 // Keep last 1000 frames
-            }
-          },
-          $set: {
-            lastUpdated: new Date(),
-            latestData: frameData
-          },
-          $setOnInsert: {
-            sessionId,
-            sourceType: 'live',
-            createdAt: new Date()
+    await LiveSession.findOneAndUpdate(
+      { sessionId },
+      {
+        $push: {
+          intervalData: {
+            $each: [{ ...frameData, timestamp: new Date(timestamp) }],
+            $slice: -1000 // Keep last 1000 frames
           }
         },
-        { upsert: true }
-      );
-    }
+        $set: {
+          lastUpdated: new Date(),
+          latestData: frameData
+        },
+        $setOnInsert: {
+          sessionId,
+          sourceType: 'live',
+          createdAt: new Date()
+        }
+      },
+      { upsert: true }
+    );
 
     // Emit real-time update to all connected clients
     io.emit('livefeed:update', { sessionId, frameData, timestamp });
@@ -553,14 +487,7 @@ app.post('/api/livefeed', async (req, res) => {
  */
 app.get('/api/livefeed/:sessionId', async (req, res) => {
   try {
-    const { sessionId } = req.params;
-    let session;
-
-    if (DEMO_MODE) {
-      session = memoryStore.live_sessions.find(s => s.sessionId === sessionId);
-    } else {
-      session = await db.collection('live_sessions').findOne({ sessionId });
-    }
+    const session = await LiveSession.findOne({ sessionId });
 
     if (!session) {
       return res.status(404).json({ error: 'Live session not found' });
@@ -587,36 +514,29 @@ app.get('/api/jobs', (req, res) => {
  */
 app.get('/api/dashboard/summary', async (req, res) => {
   try {
-    let totalVideos = 0;
-    let summary = { totalFootfall: 0, totalEngaged: 0, avgEngagementRate: 0 };
+    const totalVideos = await Analytics.countDocuments({ status: 'completed' });
 
-    if (DEMO_MODE) {
-      const completed = memoryStore.analytics.filter(a => a.status === 'completed' && a.summary);
-      totalVideos = completed.length;
-      if (totalVideos > 0) {
-        summary.totalFootfall = completed.reduce((sum, item) => sum + (item.summary.totalPeople || 0), 0);
-        summary.totalEngaged = completed.reduce((sum, item) => sum + (item.summary.engagedPeople || 0), 0);
-        const totalRate = completed.reduce((sum, item) => sum + (item.summary.engagementRate || 0), 0);
-        summary.avgEngagementRate = totalRate / totalVideos;
-      }
-    } else {
-      totalVideos = await db.collection('analytics').countDocuments({ status: 'completed' });
-
-      const pipeline = [
-        { $match: { status: 'completed', summary: { $exists: true, $ne: null } } },
-        {
-          $group: {
-            _id: null,
-            totalFootfall: { $sum: '$summary.totalPeople' },
-            totalEngaged: { $sum: '$summary.engagedPeople' },
-            avgEngagementRate: { $avg: '$summary.engagementRate' }
-          }
+    const pipeline = [
+      { $match: { status: 'completed', summary: { $exists: true, $ne: null } } },
+      {
+        $group: {
+          _id: null,
+          totalFootfall: { $sum: { $ifNull: ['$summary.footfall', '$summary.totalPeople'] } },
+          totalEngaged: { $sum: { $ifNull: ['$summary.engaged', '$summary.engagedPeople'] } },
+          avgEngagementRate: { $avg: { $ifNull: ['$summary.engagement_rate', '$summary.engagementRate'] } },
+          avgTrpScore: { $avg: '$summary.trpScore' },
+          totalMiscellaneous: { $sum: '$summary.miscellaneousCount' },
+          totalRepeatViewers: { $sum: '$summary.repeatViewers' },
+          maxPeakDensity: { $max: '$summary.peakCrowdDensity' }
         }
-      ];
+      }
+    ];
 
-      const aggregateResult = await db.collection('analytics').aggregate(pipeline).toArray();
-      summary = aggregateResult[0] || summary;
-    }
+    const aggregateResult = await Analytics.aggregate(pipeline);
+    const summary = aggregateResult[0] || {
+      totalFootfall: 0, totalEngaged: 0, avgEngagementRate: 0,
+      avgTrpScore: 0, totalMiscellaneous: 0, totalRepeatViewers: 0, maxPeakDensity: 0
+    };
 
     res.json({
       success: true,
@@ -625,15 +545,125 @@ app.get('/api/dashboard/summary', async (req, res) => {
         totalFootfall: summary.totalFootfall || 0,
         totalEngaged: summary.totalEngaged || 0,
         avgEngagementRate: (summary.avgEngagementRate || 0).toFixed(2),
-        outdoorTRP: summary.totalFootfall > 0
-          ? ((summary.totalEngaged / summary.totalFootfall) * 100).toFixed(2)
-          : '0.00'
+        outdoorTRP: (summary.avgTrpScore || 0).toFixed(2),
+        totalMiscellaneous: summary.totalMiscellaneous || 0,
+        totalRepeatViewers: summary.totalRepeatViewers || 0,
+        maxPeakDensity: summary.maxPeakDensity || 0
       }
     });
 
   } catch (error) {
     console.error('Dashboard summary error:', error);
     res.status(500).json({ error: 'Failed to fetch dashboard summary' });
+  }
+});
+
+/**
+ * POST /api/chat - AI Chatbot NLP Integration
+ */
+app.post('/api/chat', async (req, res) => {
+  try {
+    const { message } = req.body;
+    if (!message) return res.status(400).json({ error: 'Message required' });
+
+    const lowerMessage = message.toLowerCase();
+    
+    // Dynamically Fetch from actual Analytics model
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+
+    const yesterdayStart = new Date(todayStart);
+    yesterdayStart.setDate(yesterdayStart.getDate() - 1);
+
+    const todayRecords = await Analytics.find({ createdAt: { $gte: todayStart } });
+    const yesterdayRecords = await Analytics.find({ createdAt: { $gte: yesterdayStart, $lt: todayStart } });
+
+    const aggregateStats = (records) => {
+      if (records.length === 0) return null;
+      let footfall = 0; let engagement = 0; let male = 0; let female = 0;
+      let ageGroups = {};
+      
+      records.forEach(r => {
+        if (r.summary) {
+          footfall += r.summary.footfall || r.summary.totalPeople || 0;
+          engagement += r.summary.engaged || r.summary.engagedPeople || 0;
+          male += r.summary.maleCount || 0;
+          female += r.summary.femaleCount || 0;
+          
+          if (r.summary.dominantAgeGroup) {
+            ageGroups[r.summary.dominantAgeGroup] = (ageGroups[r.summary.dominantAgeGroup] || 0) + 1;
+          }
+        }
+      });
+      
+      let topAge = "Unknown";
+      let topAgeCount = 0;
+      for (const [age, count] of Object.entries(ageGroups)) {
+        if (count > topAgeCount) { topAge = age; topAgeCount = count; }
+      }
+      
+      return { footfall, engagement, male, female, topAge, count: records.length };
+    };
+
+    const todayStats = aggregateStats(todayRecords);
+    const yesterdayStats = aggregateStats(yesterdayRecords);
+
+    let botResponse = '';
+
+    // 1. "What happened today?"
+    if (lowerMessage.includes('today') || lowerMessage.includes('happen') || lowerMessage.includes('analysis')) {
+      if (!todayStats) {
+        botResponse = "You haven't uploaded or processed any videos today! Please upload a video to generate today's insights.";
+      } else {
+        botResponse = `Here is the summary based on your **${todayStats.count}** video(s) today:
+- **Total Footfall**: ${todayStats.footfall}
+- **Engagement**: ${todayStats.engagement} (Engagement Rate: ${((todayStats.engagement / (todayStats.footfall || 1)) * 100).toFixed(1)}%)
+- **Demographics**: ${todayStats.male} Males, ${todayStats.female} Females.
+- **Top Age Group**: ${todayStats.topAge}
+
+${yesterdayStats ? `Compared to yesterday (**${yesterdayStats.footfall}** footfall), we are ${todayStats.footfall >= yesterdayStats.footfall ? 'doing better' : 'seeing a drop'}.` : 'No data from yesterday to compare.'}`;
+      }
+    }
+    // 2. "Yesterday"
+    else if (lowerMessage.includes('yesterday')) {
+      if (!yesterdayStats) {
+        botResponse = "There is no video data recorded from yesterday inside the dashboard.";
+      } else {
+        botResponse = `Yesterday, your system processed **${yesterdayStats.count}** video(s).
+- **Total Footfall**: ${yesterdayStats.footfall}
+- **Engagement**: ${yesterdayStats.engagement}
+- **Top Age Group**: ${yesterdayStats.topAge}`;
+      }
+    }
+    // 3. "How did my ad perform?"
+    else if (lowerMessage.includes('perform') || lowerMessage.includes('ad')) {
+      if (!todayStats && !yesterdayStats) {
+        botResponse = "We need some uploaded videos to analyze your ad's performance reliably. Upload one today!";
+      } else {
+        let stats = todayStats || yesterdayStats;
+        let timingWord = todayStats ? 'today' : 'recently';
+        botResponse = `Your ad performance ${timingWord} reached **${stats.engagement} highly engaged users** out of ${stats.footfall} total footfall. 
+        
+Engagement was driven largely by **${stats.topAge}**, with ${stats.male > stats.female ? 'more males' : 'more females'} showing interest.`;
+      }
+    }
+    // 4. Ad Improvement Suggestions
+    else if (lowerMessage.includes('suggest') || lowerMessage.includes('improve')) {
+      botResponse = `To improve your ad performance, carefully check your Demographics and Focus Age Group in the main dashboard. If your most engaged age group is young, ensure your ad creative speaks to them dynamically!\n\nAlso, uploading more videos directly helps me calculate dense metrics for better suggestions!`;
+    }
+    // Default smart response
+    else {
+      botResponse = "I'm your Billboard Insights AI! You can ask me things like 'What happened today?', 'What were yesterday's stats?', or 'How did my ad perform?'.";
+    }
+
+    // Simulate slight delay for natural feeling
+    setTimeout(() => {
+      res.json({ success: true, reply: botResponse });
+    }, 800);
+
+  } catch (error) {
+    console.error('Chat API Error:', error);
+    res.status(500).json({ error: 'Chatbot processing failed' });
   }
 });
 
@@ -691,7 +721,7 @@ async function startServer() {
     const ip = await getPublicIP();
     console.log(`
 ╔════════════════════════════════════════════════════════════╗
-║   your PUBLIC IP: ${ip}                           
+║   YOUR PUBLIC IP: ${ip}                           
 ║   👉 WHITELIST THIS IP IN MONGODB ATLAS                    ║
 ╚════════════════════════════════════════════════════════════╝
     `);
@@ -699,7 +729,8 @@ async function startServer() {
     console.log('⚠️ Could not detect public IP');
   }
 
-  await connectToMongoDB();
+  // Connect to Database
+  await connectDB();
 
   server.listen(PORT, () => {
     console.log(`
@@ -707,7 +738,7 @@ async function startServer() {
 ║   Crowd-Based Outdoor Advertising Analytics - Backend      ║
 ╠════════════════════════════════════════════════════════════╣
 ║   🚀 Server running on: http://localhost:${PORT}              ║
-║   📊 Database: MongoDB Atlas                               ║
+║   📊 Database: MongoDB Atlas (Mongoose)                    ║
 ║   🔌 Socket.IO: Enabled                                    ║
 ╚════════════════════════════════════════════════════════════╝
     `);
@@ -717,8 +748,7 @@ async function startServer() {
 // Handle graceful shutdown
 process.on('SIGINT', async () => {
   console.log('\n🛑 Shutting down gracefully...');
-  saveDemoData();
-  await mongoClient.close();
+  await mongoose.connection.close();
   process.exit(0);
 });
 

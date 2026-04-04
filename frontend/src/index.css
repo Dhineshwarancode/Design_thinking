@@ -1,17 +1,50 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&display=swap');
 
 @import "tailwindcss";
 
 @theme {
-    --color-primary: #F15A4A;
-    --color-primary-dark: #D94A3A;
-    --color-dark-overlay: #0F2A3D;
-    --color-accent-blue: #2563EB;
-    --color-text-dark: #1F2937;
-    --color-bg-light: #F9FAFB;
-    --color-card-white: #FFFFFF;
+    --color-cream: #f5f4ef;
+    --color-ink: #121212;
+    --color-ink-light: #3a3a3a;
+    --color-ink-muted: #6b6b6b;
+    
+    --color-bauhaus-blue: #2d66f6;
+    --color-bauhaus-red: #f8543f;
+    --color-bauhaus-yellow: #ffd024;
+    
+    --shadow-flat: 4px 4px 0px #121212;
+    --shadow-flat-sm: 3px 3px 0px #121212;
+    --shadow-flat-hover: 6px 6px 0px #121212;
+    --shadow-flat-press: 1px 1px 0px #121212;
+    
+    --radius-bauhaus: 16px;
+    
+    --font-heading: 'Outfit', sans-serif;
+    --font-body: 'Outfit', sans-serif;
 }
 
+/* ── Bauhaus Design System Variables for CSS ── */
+:root {
+    --bg-cream: #f5f4ef;
+    --bg-white: #ffffff;
+    --ink: #121212;
+    --ink-light: #3a3a3a;
+    --ink-muted: #6b6b6b;
+
+    --bauhaus-blue: #2d66f6;
+    --bauhaus-red: #f8543f;
+    --bauhaus-yellow: #ffd024;
+    --bauhaus-black: #121212;
+
+    --border-heavy: 2px solid #121212;
+    --shadow-flat: 4px 4px 0px #121212;
+    --shadow-flat-sm: 3px 3px 0px #121212;
+    --shadow-flat-hover: 6px 6px 0px #121212;
+    --radius: 16px;
+    --radius-sm: 12px;
+}
+
+/* ── Global Reset ── */
 * {
     margin: 0;
     padding: 0;
@@ -19,212 +52,208 @@
 }
 
 body {
-    font-family: 'Inter', system-ui, sans-serif;
-    background-color: #F9FAFB;
-    color: #1F2937;
+    font-family: 'Outfit', system-ui, sans-serif;
+    background-color: var(--bg-cream);
+    color: var(--ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
 }
 
-/* Custom scrollbar */
-::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+h1, h2, h3, h4, h5, h6 {
+    font-family: 'Outfit', system-ui, sans-serif;
+    color: var(--ink);
+    letter-spacing: -0.02em;
+    font-weight: 800;
 }
 
-::-webkit-scrollbar-track {
-    background: #f1f5f9;
-    border-radius: 4px;
+/* ── Custom Scrollbar ── */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: var(--bg-cream); }
+::-webkit-scrollbar-thumb { background: #c4c3be; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #9a9994; }
+
+/* ── Bauhaus Card ── */
+.card-bauhaus {
+    border: var(--border-heavy);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-flat);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
-::-webkit-scrollbar-thumb {
-    background: #cbd5e1;
-    border-radius: 4px;
+.card-bauhaus:hover {
+    transform: translate(-2px, -2px);
+    box-shadow: 6px 6px 0px var(--ink);
 }
 
-::-webkit-scrollbar-thumb:hover {
-    background: #94a3b8;
+.card-bauhaus-flat {
+    background: var(--bg-white);
+    border: var(--border-heavy);
+    border-radius: var(--radius);
 }
 
-/* Glassmorphism utilities */
-.glass {
-    background: rgba(255, 255, 255, 0.85);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    border: 1px solid rgba(255, 255, 255, 0.3);
-}
-
-.glass-dark {
-    background: rgba(15, 42, 61, 0.9);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-}
-
-/* Gradient backgrounds */
-.gradient-hero {
-    background: linear-gradient(135deg, #0F2A3D 0%, #1e3a5f 50%, #0F2A3D 100%);
-}
-
-.gradient-primary {
-    background: linear-gradient(135deg, #F15A4A 0%, #D94A3A 100%);
-}
-
-.gradient-blue {
-    background: linear-gradient(135deg, #2563EB 0%, #1d4ed8 100%);
-}
-
-/* Card hover effects */
-.card-hover {
-    transition: transform 0.3s ease, box-shadow 0.3s ease;
-}
-
-.card-hover:hover {
-    transform: translateY(-4px);
-    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
-}
-
-/* Pulse animation for live indicators */
-.live-indicator {
-    animation: livePulse 2s infinite;
-}
-
-@keyframes livePulse {
-
-    0%,
-    100% {
-        opacity: 1;
-        transform: scale(1);
-    }
-
-    50% {
-        opacity: 0.7;
-        transform: scale(1.1);
-    }
-}
-
-/* Progress bar animation */
-.progress-bar {
-    transition: width 0.5s ease-in-out;
-}
-
-/* Tab transitions */
-.tab-content {
-    animation: tabFadeIn 0.3s ease-out;
-}
-
-@keyframes tabFadeIn {
-    from {
-        opacity: 0;
-        transform: translateY(10px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-@keyframes fadeIn {
-    from {
-        opacity: 0;
-    }
-
-    to {
-        opacity: 1;
-    }
-}
-
-@keyframes slideUp {
-    from {
-        opacity: 0;
-        transform: translateY(20px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-.animate-fade-in {
-    animation: fadeIn 0.5s ease-out;
-}
-
-.animate-slide-up {
-    animation: slideUp 0.4s ease-out;
-}
-
-/* Chart container */
-.chart-container {
-    position: relative;
-    width: 100%;
-    height: 100%;
-}
-
-/* Mobile responsive tables */
-.table-scroll {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-}
-
-/* Button styles */
-.btn-primary {
-    background: linear-gradient(135deg, #F15A4A 0%, #D94A3A 100%);
-    color: white;
-    font-weight: 600;
-    padding: 0.75rem 1.5rem;
+/* ── Bauhaus Buttons ── */
+.btn-bauhaus {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-family: 'Outfit', system-ui, sans-serif;
+    font-weight: 700;
+    font-size: 0.875rem;
+    letter-spacing: 0.02em;
+    padding: 0.75rem 1.75rem;
     border-radius: 9999px;
-    transition: all 0.3s ease;
+    border: var(--border-heavy);
+    background: var(--ink);
+    color: #ffffff;
+    cursor: pointer;
+    box-shadow: var(--shadow-flat-sm);
+    transition: all 0.15s ease;
+    text-transform: uppercase;
 }
 
-.btn-primary:hover {
-    box-shadow: 0 10px 25px rgba(241, 90, 74, 0.3);
-    transform: translateY(-2px);
+.btn-bauhaus:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 5px 5px 0px var(--ink);
 }
 
-.btn-secondary {
-    background: linear-gradient(135deg, #2563EB 0%, #1d4ed8 100%);
-    color: white;
-    font-weight: 600;
-    padding: 0.75rem 1.5rem;
+.btn-bauhaus:active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0px var(--ink);
+}
+
+.btn-bauhaus-outline {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-family: 'Outfit', system-ui, sans-serif;
+    font-weight: 700;
+    font-size: 0.875rem;
+    letter-spacing: 0.02em;
+    padding: 0.75rem 1.75rem;
     border-radius: 9999px;
-    transition: all 0.3s ease;
+    border: var(--border-heavy);
+    background: var(--bg-white);
+    color: var(--ink);
+    cursor: pointer;
+    box-shadow: var(--shadow-flat-sm);
+    transition: all 0.15s ease;
+    text-transform: uppercase;
 }
 
-.btn-secondary:hover {
-    box-shadow: 0 10px 25px rgba(37, 99, 235, 0.3);
-    transform: translateY(-2px);
+.btn-bauhaus-outline:hover {
+    background: var(--bg-cream);
+    transform: translate(-1px, -1px);
+    box-shadow: 5px 5px 0px var(--ink);
 }
 
-/* Status badges */
-.badge {
+.btn-bauhaus-outline:active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0px var(--ink);
+}
+
+.btn-bauhaus-blue {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-family: 'Outfit', system-ui, sans-serif;
+    font-weight: 700;
+    font-size: 0.875rem;
+    letter-spacing: 0.02em;
+    padding: 0.75rem 1.75rem;
+    border-radius: 9999px;
+    border: var(--border-heavy);
+    background: var(--bauhaus-blue);
+    color: #ffffff;
+    cursor: pointer;
+    box-shadow: var(--shadow-flat-sm);
+    transition: all 0.15s ease;
+    text-transform: uppercase;
+}
+
+.btn-bauhaus-blue:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 5px 5px 0px var(--ink);
+}
+
+.btn-bauhaus-red {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-family: 'Outfit', system-ui, sans-serif;
+    font-weight: 700;
+    font-size: 0.875rem;
+    letter-spacing: 0.02em;
+    padding: 0.75rem 1.75rem;
+    border-radius: 9999px;
+    border: var(--border-heavy);
+    background: var(--bauhaus-red);
+    color: #ffffff;
+    cursor: pointer;
+    box-shadow: var(--shadow-flat-sm);
+    transition: all 0.15s ease;
+    text-transform: uppercase;
+}
+
+.btn-bauhaus-red:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 5px 5px 0px var(--ink);
+}
+
+/* ── Badges ── */
+.badge-bauhaus {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     padding: 0.25rem 0.75rem;
     border-radius: 9999px;
     font-size: 0.75rem;
-    font-weight: 500;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    border: 2px solid var(--ink);
 }
 
-.badge-success {
-    background-color: #dcfce7;
-    color: #166534;
+.badge-blue { background: var(--bauhaus-blue); color: #fff; }
+.badge-red { background: var(--bauhaus-red); color: #fff; }
+.badge-yellow { background: var(--bauhaus-yellow); color: var(--ink); }
+.badge-green { background: #22c55e; color: #fff; }
+.badge-neutral { background: var(--bg-cream); color: var(--ink); }
+
+/* ── Animations ── */
+@keyframes slideUp {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
 }
 
-.badge-warning {
-    background-color: #fef3c7;
-    color: #92400e;
+@keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
 }
 
-.badge-error {
-    background-color: #fee2e2;
-    color: #991b1b;
+@keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
 }
 
-.badge-info {
-    background-color: #dbeafe;
-    color: #1e40af;
+.animate-fade-in { animation: fadeIn 0.4s ease-out; }
+.animate-slide-up { animation: slideUp 0.5s ease-out forwards; }
+.animate-float { animation: float 4s ease-in-out infinite; }
+
+/* ── Progress Bar ── */
+.progress-bauhaus {
+    height: 8px;
+    border-radius: 4px;
+    background: #e5e4df;
+    overflow: hidden;
+    border: 1px solid var(--ink);
 }
 
-.badge-processing {
-    background-color: #f3e8ff;
-    color: #6b21a8;
+.progress-bauhaus-fill {
+    height: 100%;
+    background: var(--bauhaus-blue);
+    transition: width 0.3s ease;
 }

@@ -1,6 +1,7 @@
 """
-Demographics Analyzer - Age and Gender Estimation
-Uses DeepFace when face visible, body-based estimation otherwise
+Demographics Analyzer - Production-grade Age and Gender Estimation
+Multi-frame voting system for stable, accurate predictions.
+Uses DeepFace when face visible, with confidence gating for miscellaneous classification.
 """
 
 import numpy as np
@@ -20,16 +21,32 @@ except ImportError:
 
 class DemographicsAnalyzer:
     """
-    Analyze demographics (age, gender) from detected people
-    Uses face analysis when available, body-based estimation otherwise
+    Analyze demographics (age, gender) with multi-frame voting.
+    Accumulates predictions per track and uses confidence-weighted majority vote.
     """
+
+    # Face analysis backends in priority order
+    FACE_BACKENDS = ['retinaface', 'opencv']
 
     def __init__(self, use_deepface: bool = True):
         self.use_deepface = use_deepface and DEEPFACE_AVAILABLE
-        self.demographics_cache = {}  # Cache results by track ID
-        self.analysis_interval = 10   # Analyze every N frames
+        self.analysis_interval = 8   # Analyze every N frames per track
         self.frame_count = defaultdict(int)
-        
+        self.min_crop_size = 64  # Minimum pixel size for reliable analysis
+
+        # --- Multi-frame voting accumulators ---
+        # {track_id: {'gender_votes': {'Male': [conf1, conf2,...], 'Female': [...]}, 
+        #             'age_votes': [age1, age2, ...], 'committed': dict or None}}
+        self.vote_accumulators = defaultdict(lambda: {
+            'gender_votes': defaultdict(list),
+            'age_votes': [],
+            'committed': None,
+            'face_detected_count': 0,
+            'face_analysis_attempts': 0
+        })
+
+        self.min_votes_to_commit = 3  # Minimum observations before committing
+
         # Age group mapping
         self.age_groups = {
             (0, 12): '0-12',
@@ -42,252 +59,282 @@ class DemographicsAnalyzer:
 
     def analyze_batch(self, frame: np.ndarray, track_ids: list, bboxes: dict = None) -> dict:
         """
-        Analyze demographics for batch of tracked people
-        
-        Args:
-            frame: Current video frame
-            track_ids: List of track IDs from tracker
-            bboxes: Dictionary mapping track_id to bounding box
-            
-        Returns:
-            Dict mapping track_id to demographics
+        Analyze demographics for batch of tracked people.
+        Returns dict mapping track_id to demographics + face detection status.
         """
         results = {}
-        
+
         for track_id in track_ids:
             self.frame_count[track_id] += 1
-            
-            # Use cached result if available and not time to re-analyze
-            if track_id in self.demographics_cache:
-                if self.frame_count[track_id] % self.analysis_interval != 0:
-                    results[track_id] = self.demographics_cache[track_id]
+
+            # If committed prediction exists and not time to re-check, use it
+            accum = self.vote_accumulators[track_id]
+            if accum['committed'] is not None:
+                if self.frame_count[track_id] % (self.analysis_interval * 3) != 0:
+                    results[track_id] = accum['committed']
                     continue
-            
-            # If we have bounding boxes, extract the person crop and analyze
+
+            # Skip analysis on non-interval frames (use last result)
+            if self.frame_count[track_id] % self.analysis_interval != 0:
+                if accum['committed']:
+                    results[track_id] = accum['committed']
+                else:
+                    results[track_id] = self._get_current_vote(track_id)
+                continue
+
+            # Analyze this track
             if bboxes and track_id in bboxes:
-                demographics = self.analyze_single(frame, bboxes[track_id], track_id)
+                demographics = self._analyze_single(frame, bboxes[track_id], track_id)
             else:
-                demographics = self._estimate_demographics(track_id)
-            
-            self.demographics_cache[track_id] = demographics
+                demographics = self._get_current_vote(track_id)
+
             results[track_id] = demographics
 
         return results
 
-    def analyze_single(self, frame: np.ndarray, bbox: list, track_id: int) -> dict:
-        """
-        Analyze a single person's demographics
-        
-        Args:
-            frame: Video frame
-            bbox: Bounding box [x1, y1, x2, y2]
-            track_id: Track ID for caching
-            
-        Returns:
-            Demographics dict with 'gender' and 'age_group'
-        """
-        # Check cache first
-        if track_id in self.demographics_cache:
-            return self.demographics_cache[track_id]
-
+    def _analyze_single(self, frame: np.ndarray, bbox: list, track_id: int) -> dict:
+        """Analyze a single person and accumulate vote."""
         x1, y1, x2, y2 = bbox
-        
-        # Validate bbox
         h, w = frame.shape[:2]
         x1, y1 = max(0, x1), max(0, y1)
         x2, y2 = min(w, x2), min(h, y2)
-        
+
         if x2 <= x1 or y2 <= y1:
-            return self._get_default_demographics()
+            return self._get_current_vote(track_id)
 
-        # Extract person crop
         person_crop = frame[y1:y2, x1:x2]
-        
         if person_crop.size == 0:
-            return self._get_default_demographics()
+            return self._get_current_vote(track_id)
 
-        # Try DeepFace analysis if available
+        accum = self.vote_accumulators[track_id]
+        accum['face_analysis_attempts'] += 1
+
+        # Try DeepFace analysis
         if self.use_deepface:
+            result = self._analyze_with_deepface(person_crop, track_id)
+            if result is not None:
+                return result
+
+        # Analysis failed (no face detected)
+        return self._get_current_vote(track_id)
+
+    def _analyze_with_deepface(self, crop: np.ndarray, track_id: int) -> dict:
+        """Analyze crop with DeepFace, accumulate vote, return committed if ready."""
+        ch, cw = crop.shape[:2]
+
+        # Upscale if too small
+        if ch < self.min_crop_size or cw < self.min_crop_size:
+            scale = max(self.min_crop_size / ch, self.min_crop_size / cw)
+            crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+
+        # Try each backend in priority order
+        for backend in self.FACE_BACKENDS:
             try:
-                result = self._analyze_with_deepface(person_crop)
-                
-                # Confidence-based caching: Only overwrite if we don't have a cache, 
-                # or if the new prediction has higher confidence than the old one
-                # (Prevents gender flipping when the person turns their head later)
-                if track_id not in self.demographics_cache:
-                    self.demographics_cache[track_id] = result
+                analysis = DeepFace.analyze(
+                    crop,
+                    actions=['age', 'gender'],
+                    enforce_detection=True,
+                    detector_backend=backend,
+                    silent=True
+                )
+
+                if isinstance(analysis, list):
+                    analysis = analysis[0]
+
+                age = analysis.get('age', 25)
+                gender_scores = analysis.get('gender', {})
+
+                # Extract gender with confidence
+                if isinstance(gender_scores, dict):
+                    man_score = gender_scores.get('Man', 0)
+                    woman_score = gender_scores.get('Woman', 0)
+                    if man_score >= woman_score:
+                        raw_gender = 'Male'
+                        confidence = man_score / 100.0
+                    else:
+                        raw_gender = 'Female'
+                        confidence = woman_score / 100.0
                 else:
-                    old_conf = self.demographics_cache[track_id].get('confidence', 0)
-                    new_conf = result.get('confidence', 0)
-                    if new_conf > old_conf:
-                        self.demographics_cache[track_id] = result
-                        
-                return self.demographics_cache[track_id]
-            except Exception as e:
-                pass
+                    dominant = analysis.get('dominant_gender', 'Unknown')
+                    raw_gender = 'Male' if dominant.lower() in ['man', 'male'] else \
+                                 'Female' if dominant.lower() in ['woman', 'female'] else 'Unknown'
+                    confidence = 0.5
 
-        # Fallback to simple estimation
-        demographics = self._estimate_demographics(track_id)
-        self.demographics_cache[track_id] = demographics
-        return demographics
+                # Apply age-based label
+                if raw_gender == 'Male':
+                    gender = 'Boy' if age < 18 else 'Male'
+                elif raw_gender == 'Female':
+                    gender = 'Girl' if age < 18 else 'Female'
+                else:
+                    gender = 'Unknown'
 
-    def _analyze_with_deepface(self, crop: np.ndarray) -> dict:
-        """Analyze demographics using DeepFace"""
-        # Ensure minimum size for face detection
-        min_size = 48
-        h, w = crop.shape[:2]
-        
-        if h < min_size or w < min_size:
-            scale = max(min_size / h, min_size / w)
-            crop = cv2.resize(crop, None, fx=scale, fy=scale)
+                # Accumulate vote
+                accum = self.vote_accumulators[track_id]
+                accum['face_detected_count'] += 1
+                base_gender = 'Male' if gender in ['Male', 'Boy'] else \
+                              'Female' if gender in ['Female', 'Girl'] else 'Unknown'
+                accum['gender_votes'][base_gender].append(confidence)
+                accum['age_votes'].append(age)
 
-        try:
-            # DeepFace analysis
-            analysis = DeepFace.analyze(
-                crop,
-                actions=['age', 'gender'],
-                enforce_detection=True,
-                detector_backend='opencv',
-                silent=True
-            )
-            
-            if isinstance(analysis, list):
-                analysis = analysis[0]
+                # Check if ready to commit
+                total_votes = sum(len(v) for v in accum['gender_votes'].values())
+                if total_votes >= self.min_votes_to_commit and accum['committed'] is None:
+                    self._commit_vote(track_id)
 
-            age = analysis.get('age', 25)
-            gender = analysis.get('dominant_gender', 'Unknown')
-            
-            # Normalize gender based on age
-            if gender.lower() in ['man', 'male']:
-                gender = 'Boy' if age < 18 else 'Male'
-            elif gender.lower() in ['woman', 'female']:
-                gender = 'Girl' if age < 18 else 'Female'
-            else:
-                gender = 'Unknown'
+                return accum['committed'] if accum['committed'] else self._get_current_vote(track_id)
 
-            return {
-                'gender': gender,
-                'age': age,
-                'age_group': self._age_to_group(age),
-                'confidence': analysis.get('gender', {}).get(gender, {}) or 0.5
-            }
+            except Exception:
+                continue  # Try next backend
 
-        except Exception as e:
+        return None  # All backends failed (no face detected)
+
+    def _commit_vote(self, track_id: int):
+        """Commit the majority vote as final prediction for this track."""
+        accum = self.vote_accumulators[track_id]
+
+        # Gender: confidence-weighted majority vote
+        best_gender = 'Unknown'
+        best_score = 0
+        for gender, confs in accum['gender_votes'].items():
+            if gender == 'Unknown':
+                continue
+            weighted_score = sum(confs)  # Sum of confidences = weighted vote count
+            if weighted_score > best_score:
+                best_score = weighted_score
+                best_gender = gender
+
+        # Age: weighted median
+        if accum['age_votes']:
+            avg_age = int(np.median(accum['age_votes']))
+        else:
+            avg_age = 25
+
+        # Apply child labels
+        if best_gender == 'Male':
+            display_gender = 'Boy' if avg_age < 18 else 'Male'
+        elif best_gender == 'Female':
+            display_gender = 'Girl' if avg_age < 18 else 'Female'
+        else:
+            display_gender = 'Unknown'
+
+        total_votes = sum(len(v) for v in accum['gender_votes'].values())
+        avg_conf = best_score / total_votes if total_votes > 0 else 0
+
+        accum['committed'] = {
+            'gender': display_gender,
+            'age': avg_age,
+            'age_group': self._age_to_group(avg_age),
+            'confidence': round(avg_conf, 3),
+            'face_detected': True,
+            'vote_count': total_votes
+        }
+
+    def _get_current_vote(self, track_id: int) -> dict:
+        """Get current best-guess from accumulated votes (before commit threshold)."""
+        accum = self.vote_accumulators[track_id]
+
+        if accum['committed']:
+            return accum['committed']
+
+        # Partial vote result
+        best_gender = 'Unknown'
+        best_score = 0
+        for gender, confs in accum['gender_votes'].items():
+            if gender == 'Unknown':
+                continue
+            score = sum(confs)
+            if score > best_score:
+                best_score = score
+                best_gender = gender
+
+        total_votes = sum(len(v) for v in accum['gender_votes'].values())
+
+        if total_votes == 0:
             return self._get_default_demographics()
 
-    def _estimate_demographics(self, track_id: int) -> dict:
-        """
-        Simple demographics estimation based on probabilistic distribution
-        Used when DeepFace is unavailable or fails
-        """
-        # Use track_id as seed for consistent results per person
-        np.random.seed(track_id % 10000)
-        
-        # Realistic distribution for outdoor advertising
-        # Based on typical foot traffic demographics
-        
-        # Gender: slightly more balanced
-        gender = np.random.choice(['Male', 'Female'], p=[0.52, 0.48])
-        
-        # Age distribution weighted towards working age
-        age_probs = [0.08, 0.12, 0.25, 0.30, 0.15, 0.10]  # Sums to 1
-        age_groups = ['0-12', '13-18', '19-25', '26-35', '36-50', '50+']
-        age_group = np.random.choice(age_groups, p=age_probs)
-        
-        # Estimate age within group
-        age_ranges = {
-            '0-12': (5, 12),
-            '13-18': (13, 18),
-            '19-25': (19, 25),
-            '26-35': (26, 35),
-            '36-50': (36, 50),
-            '50+': (51, 70)
-        }
-        age_min, age_max = age_ranges[age_group]
-        age = np.random.randint(age_min, age_max + 1)
+        avg_age = int(np.median(accum['age_votes'])) if accum['age_votes'] else 25
+        avg_conf = best_score / total_votes if total_votes > 0 else 0
+
+        if best_gender == 'Male':
+            display = 'Boy' if avg_age < 18 else 'Male'
+        elif best_gender == 'Female':
+            display = 'Girl' if avg_age < 18 else 'Female'
+        else:
+            display = 'Unknown'
 
         return {
-            'gender': gender,
-            'age': age,
-            'age_group': age_group,
-            'confidence': 0.6  # Lower confidence for estimation
+            'gender': display,
+            'age': avg_age,
+            'age_group': self._age_to_group(avg_age),
+            'confidence': round(avg_conf, 3),
+            'face_detected': accum['face_detected_count'] > 0,
+            'vote_count': total_votes
+        }
+
+    def get_face_detection_status(self, track_id: int) -> dict:
+        """Return face detection info for misc handler."""
+        accum = self.vote_accumulators[track_id]
+        return {
+            'face_detected': accum['face_detected_count'] > 0,
+            'confidence': self._get_current_vote(track_id).get('confidence', 0.0),
+            'attempts': accum['face_analysis_attempts']
         }
 
     def _age_to_group(self, age: int) -> str:
-        """Convert age to age group string"""
         for (min_age, max_age), group in self.age_groups.items():
             if min_age <= age <= max_age:
                 return group
-        return '26-35'  # Default
+        return '26-35'
 
     def _get_default_demographics(self) -> dict:
-        """Return default demographics when analysis fails"""
         return {
             'gender': 'Unknown',
             'age': 0,
             'age_group': 'Unknown',
-            'confidence': 0.0
+            'confidence': 0.0,
+            'face_detected': False,
+            'vote_count': 0
         }
 
     def get_cached_demographics(self, track_id: int) -> dict:
-        """Get cached demographics for a track ID"""
-        return self.demographics_cache.get(track_id, self._get_default_demographics())
+        return self._get_current_vote(track_id)
 
     def clear_cache(self):
-        """Clear demographics cache"""
-        self.demographics_cache.clear()
+        self.vote_accumulators.clear()
         self.frame_count.clear()
 
 
 class BodyBasedEstimator:
     """
-    Estimate demographics from body features when face is not visible
-    Uses body proportions, clothing, and posture analysis
+    Estimate demographics from body features when face is not visible.
+    Uses body proportions analysis.
     """
 
     def __init__(self):
         self.height_ratios = {
-            'child': (0.0, 0.6),      # < 60% of typical adult height
-            'teen': (0.6, 0.85),      # 60-85% of adult height
-            'adult': (0.85, 1.0),     # Full height
-            'elderly': (0.8, 0.95)    # Slightly reduced due to posture
+            'child': (0.0, 0.6),
+            'teen': (0.6, 0.85),
+            'adult': (0.85, 1.0),
+            'elderly': (0.8, 0.95)
         }
 
     def estimate_from_body(self, bbox: list, frame_height: int) -> dict:
-        """
-        Estimate demographics from body bbox
-        
-        Args:
-            bbox: Person bounding box [x1, y1, x2, y2]
-            frame_height: Total frame height for reference
-        """
         x1, y1, x2, y2 = bbox
         person_height = y2 - y1
         person_width = x2 - x1
-        
-        # Height ratio to frame (rough estimate)
-        height_ratio = person_height / frame_height
-        
-        # Aspect ratio (height/width) - children tend to have different proportions
+        height_ratio = person_height / max(frame_height, 1)
         aspect_ratio = person_height / max(person_width, 1)
-        
-        # Simple heuristic estimation
+
         if height_ratio < 0.3:
-            # Small in frame - likely child or far away adult
-            if aspect_ratio < 2.0:
-                age_group = '0-12'
-            else:
-                age_group = '26-35'  # Adult far away
+            age_group = '0-12' if aspect_ratio < 2.0 else '26-35'
         elif height_ratio < 0.5:
-            if aspect_ratio < 2.5:
-                age_group = '13-18'
-            else:
-                age_group = '26-35'
+            age_group = '13-18' if aspect_ratio < 2.5 else '26-35'
         else:
-            age_group = '26-35'  # Default adult
+            age_group = '26-35'
 
         return {
             'age_group': age_group,
-            'gender': 'Unknown',  # Cannot determine from body alone
-            'confidence': 0.3
+            'gender': 'Unknown',
+            'confidence': 0.3,
+            'face_detected': False
         }
